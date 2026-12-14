@@ -1,0 +1,167 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recruitment Roster – PWH / QMH / TMH</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f4f6f8;color:#222}
+header{background:#1f4e79;color:#fff;padding:12px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:18px;margin:0;flex:1}
+main{padding:14px;max-width:1650px;margin:auto}
+button,select,input{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid #bbb}
+button{background:#fff;cursor:pointer}button:hover{background:#e8eef5}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.lay{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+#staffcol{flex:0 0 190px;position:sticky;top:8px}
+.left{flex:1 1 640px;min-width:0}
+#side{flex:0 0 310px;position:sticky;top:8px}
+table{border-collapse:collapse;width:100%;background:#fff;table-layout:fixed}
+th,td{border:1px solid #d5dbe1;padding:4px;vertical-align:top;font-size:12px}
+th{background:#e8eef5}
+td.mc{height:112px}td.out{background:#eee}td.we{background:#fafafa}td.today{outline:2px solid #e67e22;outline-offset:-2px}
+.dn{font-weight:700;font-size:12px;color:#555;cursor:pointer;margin-bottom:2px}
+.rb{font-weight:400;font-size:10px;color:#1f4e79;margin-left:4px}
+.sr{display:flex;justify-content:space-between;gap:4px;border-radius:4px;padding:2px 5px;margin:2px 0;font-size:11px;cursor:pointer;border:1px solid;white-space:nowrap;overflow:hidden}
+.sr span.n{overflow:hidden;text-overflow:ellipsis}.sr:hover{filter:brightness(.93)}
+.sr.empty{background:#fff}
+.sc{background:#fff;border-radius:8px;padding:10px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+.sc h3{margin:0 0 6px;font-size:14px}
+.stf{border-radius:5px;color:#fff;padding:5px 8px;margin:4px 0;font-size:13px;display:flex;justify-content:space-between}
+.warn{color:#c0392b;font-size:12px}
+.pc{background:#fff;border-radius:8px;padding:12px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+.pc h3{margin:0 0 6px;font-size:15px}.row{margin:8px 0;font-size:13px}
+.bar2{background:#e3e8ee;border-radius:6px;height:14px;overflow:hidden}.bar2 i{display:block;height:100%;background:#1f4e79}.bar2 i.done{background:#28a745}
+.rf label{display:flex;justify-content:space-between;align-items:center;margin:4px 0;font-size:13px}.rf input[type=number]{width:70px}.rf h4{margin:10px 0 2px;font-size:13px}
+dialog{border:none;border-radius:10px;padding:18px;box-shadow:0 4px 20px #0005;min-width:280px}
+dialog label{display:block;margin:8px 0}
+.pk button{margin:3px 3px 3px 0;padding:8px 14px}.pk button.on{background:#1f4e79;color:#fff}
+@media print{header button,.bar,#side button{display:none}}
+</style></head><body>
+<header><h1>Multi-centre Study – Recruitment Roster (PWH · QMH · TMH)</h1>
+<button onclick="exportCSV()">Export CSV</button><button onclick="exportJSON()">Backup JSON</button>
+<button onclick="document.getElementById('imp').click()">Restore JSON</button>
+<input type="file" id="imp" hidden accept=".json" onchange="importJSON(event)">
+<button onclick="window.print()">Print</button></header>
+<main><div class="lay">
+<aside id="staffcol"></aside>
+<div class="left">
+<div class="bar">
+<button onclick="shift(-1)">◀ Prev</button><button onclick="goToday()">Today</button><button onclick="shift(1)">Next ▶</button>
+<button onclick="setView('month')">Month</button><button onclick="setView('week')">Week</button>
+<strong id="range"></strong></div>
+<table id="grid"></table>
+</div>
+<aside id="side"></aside>
+</div></main>
+<dialog id="dlg"><form method="dialog" id="frm"></form></dialog>
+<script>
+const SITES=[{id:"PWH",name:"Prince of Wales Hospital"},{id:"QMH",name:"Queen Mary Hospital"},{id:"TMH",name:"Tuen Mun Hospital"}];
+const COL=["#e67e22","#2e86c1","#16a085","#8e44ad","#c0392b","#7f8c8d","#b7950b","#2c3e50"];
+const colr=i=>COL[i%COL.length];
+let S=JSON.parse(localStorage.getItem("roster_v2")||"null")||{staff:["Staff A","Staff B","Staff C"],shifts:[{id:"D",label:"Day"},{id:"N",label:"Night"}],a:{},rec:{}};
+S.rec=S.rec||{};
+let view="month",ws=new Date(new Date().getFullYear(),new Date().getMonth(),1);
+const dlg=document.getElementById("dlg"),frm=document.getElementById("frm");
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+function mon(d){d=new Date(d);d.setHours(0,0,0,0);d.setDate(d.getDate()-d.getDay());return d}
+const key=(d,s)=>(typeof d=="string"?d:iso(d))+"|"+s;
+const save=()=>{localStorage.setItem("roster_v2",JSON.stringify(S));render()};
+function setView(v){view=v;if(v=="week"){{const t=new Date();ws=mon((ws.getFullYear()==t.getFullYear()&&ws.getMonth()==t.getMonth())?t:new Date(ws.getFullYear(),ws.getMonth(),1))}}else{ws=new Date(ws.getFullYear(),ws.getMonth(),1)}render()}
+function shift(n){if(view=="month")ws=new Date(ws.getFullYear(),ws.getMonth()+n,1);else ws.setDate(ws.getDate()+7*n);render()}
+function goToday(){const t=new Date();ws=view=="month"?new Date(t.getFullYear(),t.getMonth(),1):mon(t);render()}
+const findP=(k,p)=>(S.a[k]||[]).find(x=>x.p==p);
+
+function cell(d){
+ const ds=iso(d);
+ let h=`<div class="dn" onclick="pickDate('${ds}')" title="Log recruitment for this day">${d.getDate()}${dayRec(ds)}</div>`;
+ S.staff.forEach((n,p)=>{
+  const as=S.shifts.map(s=>{const x=findP(key(ds,s.id),p);return x?(s.id=="D"?x.site:s.label[0]+": "+x.site):null}).filter(Boolean);
+  const c=colr(p);
+  h+=`<div class="sr ${as.length?'':'empty'}" style="${as.length?`background:${c};color:#fff;border-color:${c}`:`color:${c};border-color:${c}`}" onclick="openPick('${ds}',${p})" title="${n} – ${ds}"><span class="n">${n}</span><span>${as.join(" · ")}</span></div>`});
+ return h}
+
+function render(){
+ let days=[];
+ if(view=="month"){
+  const y=ws.getFullYear(),m=ws.getMonth(),first=new Date(y,m,1),last=new Date(y,m+1,0);
+  const st=mon(first),en=new Date(last);en.setDate(en.getDate()+(6-last.getDay()));
+  for(let d=new Date(st);d<=en;d.setDate(d.getDate()+1))days.push(new Date(d));
+  document.getElementById("range").textContent=first.toLocaleDateString("en-GB",{month:"long",year:"numeric"});
+ }else{
+  days=[...Array(7)].map((_,i)=>{const d=new Date(ws);d.setDate(d.getDate()+i);return d});
+  document.getElementById("range").textContent=iso(days[0])+" to "+iso(days[6]);
+ }
+ const today=iso(new Date());
+ let h="<tr>"+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=>`<th>${x}</th>`).join("")+"</tr>";
+ for(let i=0;i<days.length;i+=7){h+="<tr>";
+  days.slice(i,i+7).forEach(d=>{const out=view=="month"&&d.getMonth()!=ws.getMonth();
+   h+=`<td class="mc ${out?'out':''} ${d.getDay()%6==0?'we':''} ${iso(d)==today?'today':''}">${out?`<div class="dn" style="cursor:default">${d.getDate()}</div>`:cell(d)}</td>`});
+  h+="</tr>"}
+ document.getElementById("grid").innerHTML=h;
+ const inView=days.filter(d=>view!="month"||d.getMonth()==ws.getMonth());
+ const cnt=S.staff.map(()=>0),bySite={PWH:0,QMH:0,TMH:0};let gaps=0;
+ inView.forEach(d=>S.shifts.forEach(s=>{const L=S.a[key(d,s.id)]||[];if(!L.length)gaps++;L.forEach(x=>{if(cnt[x.p]!==undefined)cnt[x.p]++;bySite[x.site]++})}));
+ document.getElementById("staffcol").innerHTML=
+  `<div class="sc"><h3>Staff</h3>`+S.staff.map((n,i)=>`<div class="stf" style="background:${colr(i)}"><span>${n}</span><span>${cnt[i]}</span></div>`).join("")+
+  `<small>Number = shifts in view.</small><br><button onclick="editStaff()" style="margin-top:6px;width:100%">Edit / add staff</button></div>`+
+  `<div class="sc"><h3>Sites</h3>`+SITES.map(s=>`<div style="font-size:12px;margin:3px 0"><b>${s.id}</b> ${s.name}: ${bySite[s.id]}</div>`).join("")+`</div>`+
+  `<div class="sc"><h3>Coverage</h3>${gaps?`<span class="warn">${gaps} of ${inView.length*S.shifts.length} Day/Night slots have no recruiter.</span>`:"All slots covered."}</div>`;
+ renderSide();
+}
+
+let pk=null,lastSid="D";
+function openPick(d,p){pk={d,p,sid:lastSid};drawPick();dlg.showModal()}
+function drawPick(){
+ const k=key(pk.d,pk.sid),cur=findP(k,pk.p),dd=new Date(pk.d+"T00:00");
+ frm.innerHTML=`<h3 style="color:${colr(pk.p)};margin-top:0">${S.staff[pk.p]}</h3><div>${dd.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</div>
+ <p class="pk">${S.shifts.map(s=>`<button type="button" class="${s.id==pk.sid?'on':''}" onclick="pk.sid='${s.id}';lastSid='${s.id}';drawPick()">${s.label}</button>`).join("")}</p>
+ <div style="font-size:13px;margin-bottom:4px">Choose site (${S.shifts.find(s=>s.id==pk.sid).label}):</div>
+ <p class="pk">${SITES.map(s=>`<button type="button" class="${cur&&cur.site==s.id?'on':''}" onclick="assign('${s.id}')">${s.id}</button>`).join("")}</p>
+ <menu style="padding:0"><button type="button" onclick="clearSlot()">Clear this shift</button> <button value="x">Close</button></menu>`}
+function removeP(k,p){if(S.a[k]){S.a[k]=S.a[k].filter(x=>x.p!=p);if(!S.a[k].length)delete S.a[k]}}
+function assign(site){const k=key(pk.d,pk.sid);removeP(k,pk.p);(S.a[k]=S.a[k]||[]).push({p:pk.p,site});dlg.close();save()}
+function clearSlot(){removeP(key(pk.d,pk.sid),pk.p);dlg.close();save()}
+
+function editStaff(){
+ let T=S.staff.map((n,i)=>({n,o:i}));
+ const sync=()=>{frm.querySelectorAll("input[data-i]").forEach(e=>T[+e.dataset.i].n=e.value)};
+ const draw=()=>{
+  frm.innerHTML="<h3>Staff</h3>"+T.map((t,i)=>`<label><span style="display:inline-block;width:12px;height:12px;background:${colr(i)};border-radius:3px"></span> <input data-i="${i}" value="${t.n.replace(/"/g,"&quot;")}" placeholder="Name"> <button type="button" data-r="${i}">Remove</button></label>`).join("")+
+  `<p><button type="button" id="addS">+ Add staff</button></p><p class="warn">Removing someone also deletes their shifts.</p><menu><button value="x">Cancel</button><button id="ok" value="ok">Save</button></menu>`;
+  frm.querySelectorAll("button[data-r]").forEach(b=>b.onclick=()=>{sync();T.splice(+b.dataset.r,1);draw()});
+  document.getElementById("addS").onclick=()=>{sync();T.push({n:"",o:null});draw();frm.querySelector(`input[data-i="${T.length-1}"]`).focus()};
+  document.getElementById("ok").onclick=()=>{sync();
+   const map={};T.forEach((t,i)=>{if(t.o!==null)map[t.o]=i});
+   for(const k in S.a){S.a[k]=S.a[k].filter(x=>x.p in map).map(x=>({...x,p:map[x.p]}));if(!S.a[k].length)delete S.a[k]}
+   S.staff=T.map((t,i)=>t.n.trim()||"Staff "+(i+1));save()}};
+ draw();dlg.showModal()}
+
+const STUDIES=[
+ {id:"AAS",name:"AAS study",groups:[{label:"QMH",sites:["QMH"],n:300},{label:"PWH",sites:["PWH"],n:450}]},
+ {id:"AHF",name:"AHF study",groups:[{label:"QMH",sites:["QMH"],n:168},{label:"PWH + TMH",sites:["PWH","TMH"],n:392}]}];
+const stSites=st=>[...new Set(st.groups.flatMap(g=>g.sites))];
+let recDate=iso(new Date());
+function tot(sites,sid){let t=0;for(const k in S.rec){const [d,s,si]=k.split("|");if(s==sid&&sites.includes(si))t+=S.rec[k]}return t}
+function dayRec(d){const p=STUDIES.map(st=>{let t=0;stSites(st).forEach(si=>t+=S.rec[d+"|"+st.id+"|"+si]||0);return t?st.id+" "+t:""}).filter(Boolean);return p.length?`<span class="rb">${p.join(" · ")}</span>`:""}
+function pickDate(d){recDate=d;renderSide();document.getElementById("side").scrollIntoView({behavior:"smooth",block:"start"})}
+function renderSide(){
+ let h="";
+ STUDIES.forEach(st=>{
+  const N=st.groups.reduce((a,g)=>a+g.n,0),T=st.groups.reduce((a,g)=>a+tot(g.sites,st.id),0),P=N?T/N*100:0;
+  h+=`<div class="pc"><h3>${st.name}</h3><div class="row"><b>Overall: ${T} / ${N} (${P.toFixed(1)}%)</b><div class="bar2"><i class="${P>=100?'done':''}" style="width:${Math.min(P,100)}%"></i></div></div>`;
+  st.groups.forEach(g=>{const t=tot(g.sites,st.id),pp=t/g.n*100;
+   const det=g.sites.length>1?" ("+g.sites.map(si=>si+" "+tot([si],st.id)).join(", ")+")":"";
+   h+=`<div class="row">${g.label}: ${t} / ${g.n} (${pp.toFixed(1)}%)${det}<div class="bar2"><i class="${pp>=100?'done':''}" style="width:${Math.min(pp,100)}%"></i></div></div>`});
+  h+="</div>"});
+ h+=`<div class="pc rf"><h3>Log daily recruitment</h3><label>Date <input type="date" id="rd" value="${recDate}" onchange="recDate=this.value;renderSide()"></label>`;
+ STUDIES.forEach(st=>{h+=`<h4>${st.name}</h4>`+stSites(st).map(si=>{const v=S.rec[recDate+"|"+st.id+"|"+si];return `<label>${si} <input type="number" min="0" id="r_${st.id}_${si}" value="${v===undefined?'':v}" placeholder="0"></label>`}).join("")});
+ h+=`<p style="font-size:12px;color:#666">Enter the number recruited on this date (replaces any previous entry for that day/site). Clicking a date number in the calendar loads it here.</p><button onclick="saveRec()">Save entry</button> <button onclick="exportRec()">Export CSV</button></div>`;
+ document.getElementById("side").innerHTML=h}
+function saveRec(){
+ STUDIES.forEach(st=>stSites(st).forEach(si=>{const v=document.getElementById(`r_${st.id}_${si}`).value,k=recDate+"|"+st.id+"|"+si;
+  if(v==="")delete S.rec[k];else S.rec[k]=Math.max(0,parseInt(v)||0)}));
+ save()}
+function dl(name,txt,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click()}
+function exportRec(){const r=["Date,Study,Site,Recruited"];Object.keys(S.rec).sort().forEach(k=>r.push(k.split("|").concat(S.rec[k]).join(",")));dl("recruitment.csv",r.join("\n"),"text/csv")}
+function exportCSV(){let r=["Date,Shift,Site,Staff"];Object.keys(S.a).sort().forEach(k=>{const [d,sid]=k.split("|");const sh=S.shifts.find(s=>s.id==sid);S.a[k].forEach(x=>r.push([d,sh.label,x.site,S.staff[x.p]].join(",")))});dl("roster.csv",r.join("\n"),"text/csv")}
+function exportJSON(){dl("roster_backup.json",JSON.stringify(S),"application/json")}
+function importJSON(e){const f=e.target.files[0];if(!f)return;f.text().then(t=>{S=JSON.parse(t);S.rec=S.rec||{};save()})}
+render();
+</script></body></html>
